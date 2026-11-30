@@ -139,7 +139,10 @@ async function loadState() {
     const raw = JSON.parse(readFileSync(path.resolve(stateFile), 'utf8'))
     return raw.value ?? raw
   }
-  const response = await fetch(`${base}/api/donsetch-studio/state?limit=20`)
+  // The preview shows the whole retained ledger: a window of twenty against a
+  // `total` of two hundred would print "20 of 200 · show all", which is the
+  // truth about a live panel but a confusing thing to freeze into a screenshot.
+  const response = await fetch(`${base}/api/donsetch-studio/state?limit=200`)
   const body = await response.json()
   return body.value
 }

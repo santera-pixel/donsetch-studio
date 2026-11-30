@@ -42,6 +42,12 @@ filter. Queries, run ids, page URLs and the extracted markdown each have a copy 
 recorded run can be repeated with the same arguments. Clicking an engine in the timing panel filters
 the results down to that engine's hits.
 
+The header carries a strip of the engines and their ok/total counts, so a source that has started
+refusing requests is visible before you open any single run. The list reads a window of the newest
+runs rather than all of them, and says `80 of 200 · show all` when the ledger is longer than the
+window; skeleton rows hold the layout while the first read is in flight, and actions report back in
+a toast instead of moving the page under the cursor.
+
 Timings are measured around the child process with `process.hrtime.bigint()`, so they include
 startup. That's the number a caller actually waits for. The binary's internal number sits next to
 it, and the gap between the two is part of the point.
