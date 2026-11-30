@@ -221,9 +221,15 @@ served = { ...live, runs: [...searches, ...fetches] }
 const searchView = await render('search')
 if (searches.length > 0) {
   const run = searches[0]
-  const engineNames = [...new Set(run.engines.map((engine) => engine.engine))]
-  for (const name of engineNames) {
+  // The roster names the engines that were asked; the ones nobody consulted
+  // sit behind a toggle, so the test asks for those in the affordance instead.
+  const asked = run.engines.filter((engine) => engine.status !== 'not-asked')
+  const idle = run.engines.filter((engine) => engine.status === 'not-asked')
+  for (const name of new Set(asked.map((engine) => engine.engine))) {
     assert.ok(searchView.text.includes(name), `engine ${name} is missing from the timing panel`)
+  }
+  if (idle.length > 0) {
+    assert.ok(searchView.text.includes(`+${idle.length} not asked`), 'the hidden engines have no affordance to show them')
   }
   for (const result of run.results.slice(0, 3)) {
     assert.ok(searchView.text.includes(result.domain), `result domain ${result.domain} is missing`)

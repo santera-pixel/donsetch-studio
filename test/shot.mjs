@@ -27,7 +27,12 @@ const UNITLESS = new Set([
 
 // ------------------------------------------------------------------ fake React
 
-let cursors = []
+// Hook state is keyed by the component's position in the tree, not by call
+// order across the whole render: a flat cursor list makes every component's
+// state depend on how many hooks the components before it happen to use, so
+// adding one hook-using component silently rewires unrelated ones.
+let buckets = new Map()
+let activeHooks = null
 let cursor = 0
 let dirty = false
 const effects = []
@@ -39,9 +44,10 @@ const React = {
   },
   useState(initial) {
     const index = cursor++
-    if (!(index in cursors)) cursors[index] = typeof initial === 'function' ? initial() : initial
-    return [cursors[index], (next) => {
-      cursors[index] = typeof next === 'function' ? next(cursors[index]) : next
+    const store = activeHooks ?? []
+    if (!(index in store)) store[index] = typeof initial === 'function' ? initial() : initial
+    return [store[index], (next) => {
+      store[index] = typeof next === 'function' ? next(store[index]) : next
       dirty = true
     }]
   },
@@ -53,6 +59,20 @@ const React = {
     cursor += 1
     return fn
   },
+}
+
+/** Call a component with its own hook store, restoring the parent's after. */
+function withHooks(path, render) {
+  const parent = { activeHooks, cursor }
+  if (!buckets.has(path)) buckets.set(path, [])
+  activeHooks = buckets.get(path)
+  cursor = 0
+  try {
+    return render()
+  } finally {
+    activeHooks = parent.activeHooks
+    cursor = parent.cursor
+  }
 }
 
 function flushEffects() {
@@ -92,15 +112,16 @@ function attributes(props) {
   return out
 }
 
-function toHtml(node) {
+function toHtml(node, path = '', index = 0) {
   if (node === null || node === undefined || node === false || node === true) return ''
   if (typeof node === 'string' || typeof node === 'number') return escapeHtml(node)
-  if (Array.isArray(node)) return node.map(toHtml).join('')
+  const here = `${path}/${index}`
+  if (Array.isArray(node)) return node.map((child, position) => toHtml(child, here, position)).join('')
   if (typeof node.type === 'function') {
-    return toHtml(node.type({ ...node.props, children: node.children }))
+    return toHtml(withHooks(here, () => node.type({ ...node.props, children: node.children })), here, 0)
   }
-  if (node.type === FRAGMENT) return toHtml(node.children)
-  const body = toHtml(node.children)
+  if (node.type === FRAGMENT) return toHtml(node.children, here, 0)
+  const body = toHtml(node.children, here, 0)
   const tag = node.type
   if (tag === 'br' || tag === 'img' || tag === 'input' || tag === 'hr') {
     return `<${tag}${attributes(node.props)}${styleAttribute(node.props?.style)}>`
@@ -175,12 +196,12 @@ assert.ok(panel, 'the panel did not register into main')
 
 async function paint(label, state) {
   served = state
-  cursors = []
   let html = ''
+  // Hook stores persist across passes, like React state; the label seeds the
+  // root path so each painted view starts from its own state.
   for (let pass = 0; pass < 6; pass += 1) {
-    cursor = 0
     dirty = false
-    html = toHtml(React.createElement(panel, {}))
+    html = toHtml(React.createElement(panel, {}), label, 0)
     flushEffects()
     await new Promise((resolve) => setTimeout(resolve, 0))
     if (!dirty) break

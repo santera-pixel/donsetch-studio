@@ -19,9 +19,14 @@ whether the other engines were blocked, slow, or just had nothing. That's what t
 
 ![a search run in the panel](docs/preview-search.png)
 
-Pick a run on the left and read it on the right. For searches that means the wall time next to the
-binary's own `meta.elapsed_ms`, a bar per engine coloured by status, how many results came back and
-how many engines were blocked, the enrichment and top-up stages, and the markdown the tool returned.
+Picker on the left, trace on the right. For searches that means the wall time next to the binary's
+own `meta.elapsed_ms`, a bar per engine coloured by status, how many results came back and how many
+engines were blocked, the enrichment and top-up stages, and the markdown the tool returned.
+
+The engine roster only lists the engines that were asked. A query that consulted three of nine
+engines leaves six rows saying "not asked" — which reads as six failures and pushes the actual
+timing down the card. They sit behind a `+N not asked` toggle instead, one click away when the
+question is "why didn't brave answer".
 
 ![a fetch run in the panel](docs/preview-fetch.png)
 
