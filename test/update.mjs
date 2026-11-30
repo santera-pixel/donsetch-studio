@@ -428,6 +428,26 @@ await checkAsync('a successful check fills the status the panel renders', async 
   }
 })
 
+// The switch is only reached after a 44 MB download and a successful
+// `--version`, which is why a helper the module forgot to import survived a
+// suite that never installs anything: a live install died with "resetRuntimeCache
+// is not defined" after the bytes had already been verified and extracted. Keep
+// one case on the switch itself, so the part that runs last is not the part
+// nobody exercises.
+check('switching runtimes rewrites the remembered choice and clears the probe', () => {
+  const studio = new Studio({ dataDir: path.join(scratch, 'ledger') })
+  studio.probeState = { checked: true, ok: true }
+  studio.activateRuntime('5.7.3', {
+    version: '5.7.3',
+    binary: path.join(scratch, 'fake-binary', process.platform === 'win32' ? 'donsetch.exe' : 'donsetch'),
+    source: 'cache',
+  })
+  assert.equal(studio.runtimeVersion, '5.7.3', 'the host runs the version it switched to')
+  assert.equal(studio.probeState.checked, false, 'a new binary invalidates the old probe')
+  assert.equal(runtime.preferredVersion(), '5.7.3', 'the choice survives a restart')
+  assert.equal(runtime.resolveRuntimeVersion(), '5.7.3', 'and the resolver picks it up')
+})
+
 rmSync(scratch, { recursive: true, force: true })
 
 if (failures > 0) {
