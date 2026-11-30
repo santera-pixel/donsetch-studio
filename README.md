@@ -95,6 +95,14 @@ marker records `checksumSource: "release"` so the trust model is visible in the 
 assumed. That is a weaker guarantee than a pinned digest — the same release publishes both files —
 and it is the honest trade for being able to run a release this package has never seen.
 
+A binary from a newer release is not only newer bytes: its command line is a different contract.
+5.7.3 dropped `--mode` — which was never a mode, it was three byte budgets for the returned markdown
+(scan 800, read 4000, deep 16000) — and renamed `--tier` to `--tier2`, spelling `1` as `off` and `2`
+as `force`. Rather than assume which release it is talking to, the plugin asks the binary for its
+`fetch --help` once, caches the flags it advertises, and builds the argv it can actually run: a
+budget becomes an explicit `--max-chars`, a tier becomes `--tier2`. Each substitution is written
+into the run's notes, so a trace never claims to have asked for something the binary ignored.
+
 ## Install
 
 The package is a bundle, so installing it adds the dependency and turns on `donsetch-studio` in the
