@@ -85,7 +85,9 @@ function attributes(props) {
     if (value === null || value === undefined || value === false) continue
     if (typeof value === 'function' || typeof value === 'object') continue
     if (key === 'key' || key === 'ref') continue
-    out += ` ${key}="${escapeHtml(value)}"`
+    // React calls it className; the HTML that reaches the browser needs class.
+    const name = key === 'className' ? 'class' : key
+    out += ` ${name}="${escapeHtml(value)}"`
   }
   return out
 }
@@ -145,6 +147,9 @@ globalThis.window.__captured = null
 await import(pathToFileURL(path.resolve('lib/client.js')).href)
 const exported = window.__captured
 assert.equal(typeof exported.apply, 'function')
+// The panel carries its motion + hover stylesheet itself, so the static preview
+// needs no hand-written copy of it.
+const panelCss = typeof exported.css === 'string' ? exported.css : ''
 
 const slots = {}
 exported.apply({
@@ -203,8 +208,11 @@ function page(title, body) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
 <style>
+${panelCss}
   html, body { margin: 0; background: #14151a; }
   body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #e8e9ed; }
+  /* A screenshot is a single frame: park every animation and transition at rest. */
+  *, *::before, *::after { animation: none !important; transition: none !important; }
   .frame { display: flex; min-height: 100vh; }
   .rail { width: 56px; flex: 0 0 56px; background: #101116; border-right: 1px solid #23262e;
           display: flex; flex-direction: column; align-items: center; padding: 14px 0 0; gap: 10px; }
@@ -212,7 +220,7 @@ function page(title, body) {
                 justify-content: center; color: #a9adb9; }
   .rail .slot.on { background: rgba(106,166,255,0.14); color: #6aa6ff; }
   .rail .slot svg { width: 18px; height: 18px; }
-  .canvas { flex: 1; min-width: 0; }
+  .canvas { flex: 1; min-width: 0; height: 100vh; overflow: hidden; }
 </style></head>
 <body><div class="frame">
   <div class="rail"><div class="slot on">${sidebarIcon}</div></div>

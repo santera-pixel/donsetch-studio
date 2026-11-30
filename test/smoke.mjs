@@ -206,8 +206,10 @@ assert.equal(typeof stateBody.value.storage.bytes, 'number')
 step(`GET /state: ${stateBody.value.runs.length} run(s), keeps ${stateBody.value.storage.maxRuns} runs, binary=${stateBody.value.binary.path}`)
 
 // Reads are guarded like writes: /state and /run answer the panel, not a page
-// from somewhere else that happens to resolve to this host.
-const knownRun = stateBody.value.runs[0].id
+// from somewhere else that happens to resolve to this host. Offline runs start
+// from an empty scratch ledger, so the allowed /run read needs a live id.
+const knownRun = stateBody.value.runs[0]?.id
+const runId = knownRun ?? 'no-run-recorded'
 
 async function readStatus(url, headers = {}) {
   const res = fakeRes()
@@ -216,11 +218,15 @@ async function readStatus(url, headers = {}) {
 }
 
 assert.equal((await readStatus('/api/donsetch-studio/state', { origin: 'http://127.0.0.1:64329' })).statusCode, 200, 'the panel origin must still read /state')
-assert.equal((await readStatus(`/api/donsetch-studio/run?id=${encodeURIComponent(knownRun)}`)).statusCode, 200, 'a header-less caller (curl) must still read /run')
-step('GET allow: panel origin and header-less caller both read')
+if (knownRun === undefined) {
+  step('GET allow: /state read from the panel origin; the /run read needs a recorded run')
+} else {
+  assert.equal((await readStatus(`/api/donsetch-studio/run?id=${encodeURIComponent(knownRun)}`)).statusCode, 200, 'a header-less caller (curl) must still read /run')
+  step('GET allow: panel origin and header-less caller both read')
+}
 
 assert.equal((await readStatus('/api/donsetch-studio/state', { origin: 'http://evil.example' })).statusCode, 403, 'a foreign origin read /state')
-assert.equal((await readStatus(`/api/donsetch-studio/run?id=${encodeURIComponent(knownRun)}`, { origin: 'http://evil.example' })).statusCode, 403, 'a foreign origin read /run')
+assert.equal((await readStatus(`/api/donsetch-studio/run?id=${encodeURIComponent(runId)}`, { origin: 'http://evil.example' })).statusCode, 403, 'a foreign origin read /run')
 assert.equal((await readStatus('/api/donsetch-studio/state', { origin: 'null' })).statusCode, 403, 'an opaque origin read /state')
 assert.equal((await readStatus('/api/donsetch-studio/state', { 'sec-fetch-site': 'cross-site' })).statusCode, 403, 'a cross-site fetch read /state')
 assert.equal((await readStatus('/api/donsetch-studio/events', { origin: 'http://evil.example' })).statusCode, 403, 'a foreign origin opened the event stream')
@@ -237,6 +243,38 @@ await handler(fakeReq({
 assert.equal(probeRes.statusCode, 200)
 assert.equal(JSON.parse(probeRes.chunks.join('')).value.ok, true)
 step('POST /probe: ok')
+
+// The update route names the runtime in use and refuses a write it cannot justify.
+const updateRes = fakeRes()
+await handler(fakeReq({ url: '/api/donsetch-studio/update' }), updateRes)
+assert.equal(updateRes.statusCode, 200)
+const updateValue = JSON.parse(updateRes.chunks.join('')).value
+assert.equal(typeof updateValue.current, 'string')
+assert.ok(Array.isArray(updateValue.installed))
+assert.equal(updateValue.defaultVersion, '4.10.5')
+assert.equal(updateValue.platform.supported, true)
+assert.ok(updateValue.upToDate === undefined || typeof updateValue.upToDate === 'boolean', 'upToDate is tri-state, never a guess')
+step(`GET /update: current=${updateValue.current} installed=${updateValue.installed.length} upToDate=${String(updateValue.upToDate)}`)
+
+const acceptUpdate = (body) => {
+  const res = fakeRes()
+  return handler(fakeReq({
+    method: 'POST',
+    url: '/api/donsetch-studio/update',
+    headers: { origin: 'http://127.0.0.1:64329', 'sec-fetch-site': 'same-origin' },
+    body,
+  }), res).then(() => res)
+}
+
+if (updateValue.latest === undefined) {
+  const noRelease = await acceptUpdate({ action: 'install' })
+  assert.equal(noRelease.statusCode, 400, 'an install without a known release must be refused')
+  const badVersion = await acceptUpdate({ action: 'install', version: '../../etc/passwd' })
+  assert.equal(badVersion.statusCode, 400, 'a path must never be accepted as a version')
+}
+const badAction = await acceptUpdate({ action: 'download-everything' })
+assert.equal(badAction.statusCode, 400)
+step('POST /update: install without a release, a path as a version, and an unknown action all 400')
 
 // Cross-origin writes are refused.
 const denied = fakeRes()

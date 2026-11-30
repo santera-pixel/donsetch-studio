@@ -31,9 +31,48 @@ browser, and the markdown that came out.
 
 You can also start a search or a fetch from the panel. It goes through the same code as the tools.
 
+The run list filters by kind, by text (query, URL, status) and by order, groups by day, and answers
+to `↑`/`↓` to move the selection, `r` to refresh, `u` for the runtime panel and `Escape` to drop the
+filter. Queries, run ids, page URLs and the extracted markdown each have a copy button, and a
+recorded run can be repeated with the same arguments. Clicking an engine in the timing panel filters
+the results down to that engine's hits.
+
 Timings are measured around the child process with `process.hrtime.bigint()`, so they include
 startup. That's the number a caller actually waits for. The binary's internal number sits next to
 it, and the gap between the two is part of the point.
+
+## Staying current
+
+The runtime is a separate download from a GitHub release, so the release this package was built
+against is not the newest release upstream has published. The header says which one is in use and
+the pill next to it says whether a newer one exists; clicking it opens the runtime panel with the
+current version, the newest version, the release notes, the assets, and every runtime already
+unpacked on this machine.
+
+Discovery tries the REST API first (it carries the notes and asset sizes), then the
+`/releases/latest` redirect (one header, no body — it survives sandboxes that block the API host),
+then the releases page itself. Each answer is reused for ten minutes, every failure is recorded with
+the host that refused, and a version string is accepted only if it matches a strict release shape:
+it is interpolated into a download URL later, so it is never taken from a response unchecked.
+
+Which runtime a host starts is resolved in this order:
+
+1. `runtimeVersion` in the patch row;
+2. `DONSETCH_VERSION` in the environment;
+3. the install this machine last switched to in the panel (`preferred.json`);
+4. the newest install on disk;
+5. `4.10.5`, the release this package pins.
+
+Garbage in either override is an error, not a silent fallback: a host that asked for `5.7.3` and got
+`4.10.5` is a bug report waiting to happen. Installing a version that is already on disk is a
+preference change and costs no download.
+
+Checksums: a version that is pinned in this repository must match its published digest, and the
+install stops if they disagree. An unpinned version (anything other than `4.10.5`, including every
+release newer than it) installs from the digest the release publishes next to the asset, and the
+marker records `checksumSource: "release"` so the trust model is visible in the panel rather than
+assumed. That is a weaker guarantee than a pinned digest — the same release publishes both files —
+and it is the honest trade for being able to run a release this package has never seen.
 
 ## Install
 
@@ -104,6 +143,7 @@ donsetch-studio:
   maxRuns: 200      # runs kept on disk, 20–1000
   contentCap: 20000 # characters of page text per run, 1000–200000
   # contentCap: 0   # keep every timing and count, store no page text at all
+  # runtimeVersion: 5.7.3  # pin the binary; must be installed or installable
 ```
 
 `contentCap: 0` is a real setting rather than a floor: the ledger keeps what the engine panel needs
@@ -123,13 +163,18 @@ be the word for "public".
 ```
 node test/runtime.mjs      # pinned digests, target lookup, tampered archive rejection
 node test/ledger.mjs       # retention knobs, clamping, contentCap 0
+node test/update.mjs       # release discovery, version parsing, install refusal
 node test/smoke.mjs        # real search and fetch, then the host half on a fake ctx
 node test/render.mjs       # renders the panel from the live /state bridge
 node test/shot.mjs         # writes docs/preview-*.html for the screenshots above
 ```
 
-`smoke.mjs` needs a donsetch binary, from `DONSETCH_BIN` or the cache, same as the plugin. The other
-three run on their own but are more useful once there are some runs to look at.
+`test/update.mjs` runs entirely offline: it stubs `fetch` and a scratch `DONSETCH_STUDIO_HOME`, so it
+proves the three discovery paths, the cache, the refusals and the preference order without touching
+the network. `smoke.mjs --offline` skips the real search and fetch and checks the wiring, the routes
+and the ledger. `smoke.mjs` needs a donsetch binary, from `DONSETCH_BIN` or the cache, same as the
+plugin. The render and shot tests run on their own but are more useful once there are some runs to
+look at; both read the live bridge, or a saved `/state` payload as an argument.
 
 ## Credits
 
