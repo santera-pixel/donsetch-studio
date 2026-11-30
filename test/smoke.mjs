@@ -104,7 +104,14 @@ if (!offline) {
     assert.ok(result.rank >= 1)
     assert.ok(Array.isArray(result.engines))
   }
-  assert.ok(search.engines.some((engine) => engine.status === 'ok'), 'no engine answered')
+  // A repeated query is answered from the runtime's own result cache: no engine
+  // runs at all, so no engine can report `ok`. That is a fact about the query,
+  // not a broken run, and the payload assertions above still hold.
+  if (search.cached === true) {
+    step(`  (runtime cache answered; engines: ${search.engines.map((engine) => `${engine.engine}=${engine.status}`).join(', ')})`)
+  } else {
+    assert.ok(search.engines.some((engine) => engine.status === 'ok'), 'no engine answered')
+  }
 
   const fetchRun = await studio.runFetch({ urls: ['https://example.com'], source: 'test' })
   step(`fetch: ok=${fetchRun.ok} pages=${fetchRun.pages.length} chars=${fetchRun.contentChars} ${fetchRun.durationMs} ms`)

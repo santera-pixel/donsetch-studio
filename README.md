@@ -42,6 +42,13 @@ filter. Queries, run ids, page URLs and the extracted markdown each have a copy 
 recorded run can be repeated with the same arguments. Clicking an engine in the timing panel filters
 the results down to that engine's hits.
 
+Open the panel with nothing selected and it says what the ledger is waiting for and offers three
+concrete queries, which fill the composer rather than running blind: the first search is one edit
+away, not a blank box. When the slot is narrow (under 760px) the two columns stack into one scroll,
+composer, then a bounded run list, then the trace; the panel is a flex column and a grid, so the
+stacked case has its own rule that resets the row template, otherwise the list would be handed zero
+height and disappear.
+
 The header carries a strip of the engines and their ok/total counts, so a source that has started
 refusing requests is visible before you open any single run. The list reads a window of the newest
 runs rather than all of them, and says `80 of 200 · show all` when the ledger is longer than the
@@ -190,6 +197,7 @@ be the word for "public".
 ## Tests
 
 ```
+node test/contrast.mjs     # the panel's colour pairs, measured against WCAG, not eyeballed
 node test/runtime.mjs      # pinned digests, target lookup, tampered archive rejection
 node test/ledger.mjs       # retention knobs, clamping, contentCap 0
 node test/update.mjs       # release discovery, version parsing, install refusal
@@ -197,6 +205,12 @@ node test/smoke.mjs        # real search and fetch, then the host half on a fake
 node test/render.mjs       # renders the panel from the live /state bridge
 node test/shot.mjs         # writes docs/preview-*.html for the screenshots above
 ```
+
+`node --test` runs all of them, contrast first, because a palette regression is cheaper to catch
+than a rendering one: `test/contrast.mjs` reads the hex fallbacks and chip tints straight out of
+`lib/client.js`, composes each over the surface it actually lands on, and fails on anything under
+4.5:1 (3:1 for the focus ring). Editing a colour means editing that test's expectation too, which is
+the point.
 
 `test/update.mjs` runs entirely offline: it stubs `fetch` and a scratch `DONSETCH_STUDIO_HOME`, so it
 proves the three discovery paths, the cache, the refusals and the preference order without touching

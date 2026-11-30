@@ -211,7 +211,9 @@ console.log(`icon: svg with ${icon.tags.length} node(s)`)
 served = { ...live, runs: [...fetches, ...searches] }
 const fetchView = await render('fetch')
 if (fetches.length > 0) {
-  assert.ok(fetchView.tags.includes('main'), `no main column: ${fetchView.text.slice(0, 200)}`)
+  // The detail column is a labelled region, not a second <main>: the host page
+  // already has one, and two main landmarks is an accessibility defect.
+  assert.ok(fetchView.text.includes('Pages'), `no detail column: ${fetchView.text.slice(0, 200)}`)
   assert.ok(/Extracted|characters|words|Complete|complete/i.test(fetchView.text), `fetch detail has no extraction stats: ${fetchView.text.slice(0, 200)}`)
   assert.ok(fetchView.text.includes(fetches[0].label ?? fetches[0].pages[0].url), `the fetched url is missing from the panel: ${fetchView.text.slice(0, 300)}`)
 }

@@ -27,6 +27,7 @@
     "scripts/setup.mjs",
     "certs/**",
     "test/**",
+    "docs/*.png",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -34,7 +35,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node test/runtime.mjs && node test/ledger.mjs && node test/update.mjs && node test/smoke.mjs",
+    "test": "node test/contrast.mjs && node test/runtime.mjs && node test/ledger.mjs && node test/update.mjs && node test/smoke.mjs",
     "test:offline": "node test/smoke.mjs --offline"
   },
   "license": "AGPL-3.0-only",
