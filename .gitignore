@@ -22,5 +22,9 @@ npm-debug.log*
 
 docs/*.html
 
+# screenshots painted from docs/preview-*.html; every run leaves a throwaway
+# chrome profile beside them, and a profile is a pile of cookie databases
+shots/
+
 # leftover metadata from a damaged repo
 .git.broken-*/
