@@ -41,6 +41,10 @@ Timings are measured around the child process with `process.hrtime.bigint()`, so
 startup. That's the number a caller actually waits for. The binary's internal number sits next to
 it, and the gap between the two is part of the point.
 
+Each trace also records the runtime that produced it, and the footer prints it next to the exit
+code. Once a machine can run more than one donsetch, the same query answering with different engines
+and different timings is a question the ledger has to be able to answer.
+
 ## Staying current
 
 The runtime is a separate download from a GitHub release, so the release this package was built
@@ -66,6 +70,12 @@ Which runtime a host starts is resolved in this order:
 Garbage in either override is an error, not a silent fallback: a host that asked for `5.7.3` and got
 `4.10.5` is a bug report waiting to happen. Installing a version that is already on disk is a
 preference change and costs no download.
+
+Switching happens without a host restart: the next run uses the new binary, and a run already in
+flight is never interrupted — the panel disables the buttons while one is running and the host
+refuses the switch if a click gets through anyway. Download progress streams to the panel as it
+arrives, and a background update check never overwrites an install that is on screen, because a
+progress bar that turns into "checking" reads as a failure.
 
 Checksums: a version that is pinned in this repository must match its published digest, and the
 install stops if they disagree. An unpinned version (anything other than `4.10.5`, including every

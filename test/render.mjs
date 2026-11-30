@@ -17,7 +17,14 @@ const FRAGMENT = Symbol('fragment')
 
 // ------------------------------------------------------------------ fake React
 
-let cursors = []
+/**
+ * Hook state is per component instance, keyed by the instance's path in the
+ * tree — the way React itself behaves. A single flat array would hand one
+ * component's `useState` the value another one stored, so adding a component
+ * anywhere in the tree would silently change every component after it.
+ */
+let buckets = new Map()
+let activeHooks = null
 let cursor = 0
 let dirty = false
 const effects = []
@@ -29,9 +36,10 @@ const React = {
   },
   useState(initial) {
     const index = cursor++
-    if (!(index in cursors)) cursors[index] = typeof initial === 'function' ? initial() : initial
-    return [cursors[index], (next) => {
-      cursors[index] = typeof next === 'function' ? next(cursors[index]) : next
+    const store = activeHooks ?? []
+    if (!(index in store)) store[index] = typeof initial === 'function' ? initial() : initial
+    return [store[index], (next) => {
+      store[index] = typeof next === 'function' ? next(store[index]) : next
       dirty = true
     }]
   },
@@ -45,8 +53,18 @@ const React = {
   },
 }
 
-function resetCursors() {
+/** Call a component with its own hook store, restoring the parent's after. */
+function withHooks(path, render) {
+  const parent = { activeHooks, cursor }
+  if (!buckets.has(path)) buckets.set(path, [])
+  activeHooks = buckets.get(path)
   cursor = 0
+  try {
+    return render()
+  } finally {
+    activeHooks = parent.activeHooks
+    cursor = parent.cursor
+  }
 }
 
 function flushEffects() {
@@ -58,29 +76,30 @@ function flushEffects() {
 }
 
 /** Walk one rendered element tree, calling every function component. */
-function walk(node, label, out, depth = 0) {
+function walk(node, label, out, depth = 0, path = '', index = 0) {
   if (node === null || node === undefined || node === false || node === true) return
   if (typeof node === 'string' || typeof node === 'number') {
     out.text.push(String(node))
     return
   }
+  const here = `${path}/${index}`
   if (Array.isArray(node)) {
-    for (const child of node) walk(child, label, out, depth)
+    node.forEach((child, position) => walk(child, label, out, depth, here, position))
     return
   }
   if (typeof node.type === 'function') {
     assert.ok(depth < 40, `component tree too deep under ${label}`)
-    const rendered = node.type({ ...node.props, children: node.children })
-    walk(rendered, label, out, depth + 1)
+    const rendered = withHooks(here, () => node.type({ ...node.props, children: node.children }))
+    walk(rendered, label, out, depth + 1, here, 0)
     return
   }
   if (node.type === FRAGMENT) {
-    walk(node.children, label, out, depth + 1)
+    walk(node.children, label, out, depth + 1, here, 0)
     return
   }
   out.tags.push(node.type)
   if (node.props && typeof node.props.style === 'object') out.styles += 1
-  walk(node.children, label, out, depth + 1)
+  walk(node.children, label, out, depth + 1, here, 0)
 }
 
 // ------------------------------------------------------------------- stubs
@@ -165,16 +184,14 @@ console.log(`slots: ${Object.keys(slots).join(', ')}`)
 
 async function render(label) {
   const out = { tags: [], text: [], styles: 0 }
-  // The hook store survives passes; only the read cursor resets, like React.
-  cursors = []
-  // Several passes: the state hook settles, then the tree renders with data.
+  // Hook stores survive passes (state persists, like React); the tree is walked
+  // again until the state hook settles on the served payload.
   for (let pass = 0; pass < 6; pass += 1) {
-    resetCursors()
     dirty = false
     out.tags.length = 0
     out.text.length = 0
     out.styles = 0
-    walk(React.createElement(slots[panelKey].component, {}), label, out, 0)
+    walk(React.createElement(slots[panelKey].component, {}), label, out, 0, label, 0)
     flushEffects()
     await new Promise((resolve) => setTimeout(resolve, 0))
     if (!dirty) break
