@@ -428,6 +428,51 @@ await checkAsync('a successful check fills the status the panel renders', async 
   }
 })
 
+// The GET route starts a check in the background whenever the panel has not
+// asked yet. That check used to write `{phase:'checking'}` straight over an
+// install in progress — a 44 MB download whose progress bar silently became
+// "checking", and a finished install whose banner became "idle".
+await checkAsync('a background check never overwrites an install', async () => {
+  resetReleaseCache()
+  const stub = stubFetch(() => jsonResponse([apiRelease]))
+  try {
+    const running = new Studio({ dataDir: path.join(scratch, 'ledger') })
+    running.updateState = { phase: 'installing', version: '5.7.3', previous: '4.10.5', progress: { phase: 'download', received: 10, total: 20 } }
+    await running.checkUpdate({ refresh: true })
+    assert.equal(running.updateState.phase, 'installing', 'the download keeps its progress')
+    assert.equal(running.updateState.progress.received, 10)
+    assert.equal(running.updateStatus().latest, '5.7.3', 'the check still records the release it found')
+
+    const done = new Studio({ dataDir: path.join(scratch, 'ledger') })
+    done.updateState = { phase: 'ready', version: '5.7.3', previous: '4.10.5', launched: 'DonSeTch 5.7.3' }
+    await done.checkUpdate({ refresh: true })
+    assert.equal(done.updateState.phase, 'ready', 'the finished install stays on screen')
+    assert.equal(done.updateState.launched, 'DonSeTch 5.7.3')
+
+    stub.restore()
+    const failing = stubFetch(() => {
+      throw new Error('getaddrinfo ENOTFOUND api.github.com')
+    })
+    try {
+      resetReleaseCache()
+      const after = new Studio({ dataDir: path.join(scratch, 'ledger') })
+      after.updateState = { phase: 'ready', version: '5.7.3', previous: '4.10.5' }
+      await after.checkUpdate({ refresh: true })
+      assert.equal(after.updateState.phase, 'ready', 'a failed check does not erase the install')
+      assert.match(after.updateState.error, /could not reach the upstream release list/, 'but it says it failed')
+    } finally {
+      failing.restore()
+    }
+  } finally {
+    stub.restore()
+  }
+})
+
+check('a plain check still reports itself while it runs', () => {
+  const studio = new Studio({ dataDir: path.join(scratch, 'ledger') })
+  assert.equal(studio.updateState.phase, 'idle')
+})
+
 // The switch is only reached after a 44 MB download and a successful
 // `--version`, which is why a helper the module forgot to import survived a
 // suite that never installs anything: a live install died with "resetRuntimeCache
