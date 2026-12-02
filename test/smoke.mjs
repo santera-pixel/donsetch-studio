@@ -160,6 +160,29 @@ if (!offline) {
   assert.ok(existsSync(mediaPage.shot.path), 'the capture path does not exist on disk')
   step(`media: ${mediaPage.images.ocred}/${mediaPage.images.found} images OCRed, ${mediaPage.imageText.entries.length} entries, capture ${mediaPage.shot.width}×${mediaPage.shot.height} ${mediaPage.shot.bytes} bytes`)
 
+  // The runtime writes the OCR section last, so a page cut at the char budget
+  // loses exactly the text that cost an extra fetch per image. This drive pins
+  // the recovery: the same page, deliberately truncated, must still arrive with
+  // its OCR entries and say that it was re-read.
+  const cutRun = await studio.runFetch({
+    urls: ['https://en.wikipedia.org/wiki/Periodic_table'],
+    imageText: true,
+    maxChars: 3_000,
+    source: 'test',
+  })
+  const cutPage = cutRun.pages[0]
+  assert.equal(cutPage.complete, false, 'the page was not truncated, so this drive proves nothing')
+  assert.ok(cutPage.images.ocred > 0, 'the truncated page reported no OCRed image')
+  assert.ok(
+    Array.isArray(cutPage.imageText?.entries) && cutPage.imageText.entries.length > 0,
+    'the OCR section was lost to the char budget and never re-read',
+  )
+  assert.ok(
+    cutRun.notes.some((note) => note.includes('re-read on its own')),
+    'the recovery happened without saying so',
+  )
+  step(`truncated page: ${cutPage.chars} chars, ${cutPage.imageText.entries.length} OCR entries recovered`)
+
   // A video page reports itself even when its body links nothing, and the
   // harvest is what the panel lists.
   const videoRun = await studio.runFetch({ urls: ['https://www.youtube.com/watch?v=dQw4w9WgXcQ'], transcript: true, videos: true, source: 'test' })
@@ -175,8 +198,9 @@ const stats = studio.stats()
 step(`stats: runs=${stats.runs} engines=${stats.engines.length} avg=${stats.avgSearchMs} ms`)
 if (!offline) {
   assert.equal(stats.searches, 1)
-  // Three fetches: the plain one, the media one, and the video page.
-  assert.equal(stats.fetches, 3)
+  // Four fetches: the plain one, the media one, the truncated one, and the
+  // video page.
+  assert.equal(stats.fetches, 4)
   assert.ok(stats.engines.length > 0)
   assert.ok(stats.engines.every((engine) => engine.runs > 0))
 }
