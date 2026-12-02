@@ -10,7 +10,8 @@
  */
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync, existsSync } from 'node:fs'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { registerHooks } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -41,11 +42,13 @@ function fakeRes() {
       this.headers = headers
     },
     write(chunk) {
-      this.chunks.push(String(chunk))
+      // Raw, not stringified: the shot route writes a PNG, and a collector that
+      // coerces to text would hide a broken image behind a passing status code.
+      this.chunks.push(chunk)
       return true
     },
     end(chunk) {
-      if (chunk !== undefined) this.chunks.push(String(chunk))
+      if (chunk !== undefined) this.chunks.push(chunk)
       this.ended = true
     },
     on() {},
@@ -121,13 +124,59 @@ if (!offline) {
   // example.com is a two-sentence page: ~195 characters of real content.
   assert.ok(fetchRun.pages[0].chars > 120, 'example.com extraction looks empty')
   assert.match(fetchRun.pages[0].content, /Example Domain/)
+
+  // Media is opt-in, so a plain fetch must not pay for any of it. `undefined`
+  // rather than `[]` is the honest shape: the run did not ask, which is a
+  // different fact from "asked and found nothing".
+  assert.equal(fetchRun.pages[0].shot, undefined, 'a plain fetch captured a screenshot')
+  assert.equal(fetchRun.pages[0].images, undefined, 'a plain fetch ran OCR')
+  assert.equal(fetchRun.pages[0].transcript, undefined, 'a plain fetch pulled a transcript')
+  assert.equal(fetchRun.videos, undefined, 'a plain fetch harvested videos')
+  step('media: a plain fetch asks for none of it')
+
+  // The real media path: OCR, a capture, and video harvesting, on a page that
+  // has all three. This is the drive that proves the flags reach the runtime
+  // and the results come back shaped the way the panel and the model read them.
+  const mediaRun = await studio.runFetch({
+    urls: ['https://en.wikipedia.org/wiki/Periodic_table'],
+    imageText: true,
+    shot: true,
+    videos: true,
+    maxChars: 400_000,
+    source: 'test',
+  })
+  const mediaPage = mediaRun.pages[0]
+  assert.equal(mediaRun.status, 'ok', mediaRun.error)
+  assert.ok(mediaPage.images !== undefined && mediaPage.images.found > 0, 'the page has images but none were counted')
+  assert.ok(mediaPage.images.ocred > 0, 'no image was OCRed')
+  assert.ok(Array.isArray(mediaPage.imageText?.entries) && mediaPage.imageText.entries.length > 0, 'the OCR section was not lifted out')
+  // The captioned shape is the common one: alt text, then the address.
+  assert.ok(mediaPage.imageText.entries.some((entry) => entry.alt.length > 0), 'no captioned image survived the parse')
+  assert.ok(mediaPage.imageText.entries.every((entry) => entry.url.startsWith('http')), 'an OCR entry has no address')
+  assert.equal(mediaPage.content.includes('## image text'), false, 'the OCR section was left in the prose')
+  assert.ok(mediaPage.shot !== undefined, 'no capture was written')
+  assert.ok(mediaPage.shot.bytes > 1000, `the capture is ${mediaPage.shot.bytes} bytes`)
+  assert.ok(mediaPage.shot.width > 0 && mediaPage.shot.height > 0, 'the capture has no dimensions')
+  assert.ok(existsSync(mediaPage.shot.path), 'the capture path does not exist on disk')
+  step(`media: ${mediaPage.images.ocred}/${mediaPage.images.found} images OCRed, ${mediaPage.imageText.entries.length} entries, capture ${mediaPage.shot.width}×${mediaPage.shot.height} ${mediaPage.shot.bytes} bytes`)
+
+  // A video page reports itself even when its body links nothing, and the
+  // harvest is what the panel lists.
+  const videoRun = await studio.runFetch({ urls: ['https://www.youtube.com/watch?v=dQw4w9WgXcQ'], transcript: true, videos: true, source: 'test' })
+  const videoPage = videoRun.pages[0]
+  assert.equal(videoPage.pageIsVideo, true, 'a watch page did not report itself as a video')
+  assert.ok(videoPage.transcript !== undefined, 'no transcript was requested back')
+  assert.equal(videoPage.transcript.status, 'ok', `transcript status ${videoPage.transcript.status}`)
+  assert.ok(videoPage.transcript.cues > 0, 'the transcript has no cues')
+  step(`media: video page reports itself, transcript ${videoPage.transcript.lang} ${videoPage.transcript.cues} cues`)
 }
 
 const stats = studio.stats()
 step(`stats: runs=${stats.runs} engines=${stats.engines.length} avg=${stats.avgSearchMs} ms`)
 if (!offline) {
   assert.equal(stats.searches, 1)
-  assert.equal(stats.fetches, 1)
+  // Three fetches: the plain one, the media one, and the video page.
+  assert.equal(stats.fetches, 3)
   assert.ok(stats.engines.length > 0)
   assert.ok(stats.engines.every((engine) => engine.runs > 0))
 }
@@ -238,6 +287,51 @@ assert.equal((await readStatus('/api/donsetch-studio/state', { origin: 'null' })
 assert.equal((await readStatus('/api/donsetch-studio/state', { 'sec-fetch-site': 'cross-site' })).statusCode, 403, 'a cross-site fetch read /state')
 assert.equal((await readStatus('/api/donsetch-studio/events', { origin: 'http://evil.example' })).statusCode, 403, 'a foreign origin opened the event stream')
 step('GET deny: foreign origin, opaque origin and Sec-Fetch-Site cross-site all 403')
+
+// The media surface: the panel needs to know which switches exist and whether
+// the video lane can be called, and the shot route must serve a PNG by name
+// without ever reading a path the caller chose.
+assert.ok(stateBody.value.media !== undefined, 'the state payload must describe the media switches')
+assert.equal(stateBody.value.media.imageText, true)
+assert.equal(stateBody.value.media.transcript, true)
+assert.equal(stateBody.value.media.shot, true)
+assert.equal(stateBody.value.media.videos, true)
+assert.ok(stateBody.value.media.videoLane !== undefined, 'the state payload must describe the video lane')
+assert.ok(Array.isArray(stateBody.value.media.videoLane.installed))
+assert.ok(Array.isArray(stateBody.value.media.videoLane.available))
+// The two lists are the point: a tool that exists but is hidden from this agent
+// must not be reported as callable, or the panel tells the user to use it.
+for (const name of stateBody.value.media.videoLane.available) {
+  assert.ok(stateBody.value.media.videoLane.installed.includes(name), `${name} is callable but not installed`)
+}
+step(`GET /state media: switches on, video lane ${stateBody.value.media.videoLane.available.length} callable / ${stateBody.value.media.videoLane.installed.length} installed`)
+
+// A name that is not a shot this host wrote is a 404, not a path read.
+for (const hostile of ['../../package.json', 'C:\\Windows\\win.ini', 'shot-1.png/../../x', '', 'a'.repeat(200)]) {
+  const res = await readStatus(`/api/donsetch-studio/shot?name=${encodeURIComponent(hostile)}`)
+  assert.equal(res.statusCode, 404, `the shot route served a name it did not write: ${hostile}`)
+}
+const shotDenied = await readStatus('/api/donsetch-studio/shot?name=shot-abc.png', { origin: 'http://evil.example' })
+assert.equal(shotDenied.statusCode, 403, 'a foreign origin read a capture')
+step('GET /shot: hostile names 404, a foreign origin 403')
+
+// A real capture, written where the studio keeps them, comes back as a PNG.
+// 1×1 transparent PNG: the smallest thing that is genuinely a PNG, so the
+// route's own header check is what is being tested, not a fixture's shape.
+const PNG_1X1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+)
+const shotName = 'shot-smoke.png'
+const shotFile = path.join(profileDir, '.donsetch-studio', 'shots', shotName)
+await mkdir(path.dirname(shotFile), { recursive: true })
+await writeFile(shotFile, PNG_1X1)
+const shotRes = await readStatus(`/api/donsetch-studio/shot?name=${shotName}`)
+assert.equal(shotRes.statusCode, 200)
+assert.equal(shotRes.headers['content-type'], 'image/png')
+assert.equal(shotRes.headers['content-security-policy'], "default-src 'none'; sandbox")
+assert.equal(Buffer.concat(shotRes.chunks).length, PNG_1X1.length)
+step(`GET /shot: a ${PNG_1X1.length}-byte capture served as image/png with a sandbox CSP`)
 
 // POST /probe
 const probeRes = fakeRes()

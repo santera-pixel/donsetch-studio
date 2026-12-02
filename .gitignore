@@ -16,6 +16,7 @@ npm-token.txt
 
 # local test artefacts
 test/.tmp-profile/
+test/.tmp-live/
 test/*.dump.txt
 *.tgz
 npm-debug.log*

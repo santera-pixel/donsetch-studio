@@ -1,6 +1,6 @@
 {
   "name": "donsetch-studio",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "donsetch as a harness plugin: keyless web search and fetch with a studio panel that shows every query, every engine, every result, and exactly how long each stage took.",
   "type": "module",
   "main": "lib/index.js",
@@ -35,7 +35,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node test/contrast.mjs && node test/runtime.mjs && node test/ledger.mjs && node test/update.mjs && node test/smoke.mjs",
+    "test": "node test/media.mjs && node test/cli.mjs && node test/contrast.mjs && node test/runtime.mjs && node test/ledger.mjs && node test/update.mjs && node test/smoke.mjs",
     "test:offline": "node test/smoke.mjs --offline"
   },
   "license": "AGPL-3.0-only",

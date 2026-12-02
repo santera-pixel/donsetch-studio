@@ -67,6 +67,10 @@ const NEW_HELP = `
           Return the heading outline instead of the text.
       --tier2 <VALUE>
           Per-call browser render tier control.
+      --image-text
+          Read the words in the page's first 4 content images (OCR).
+      --transcript[=<LANG>]
+          For video pages, append the timestamped transcript.
       --json
           Print the full JSON envelope on stdout.
 `
@@ -172,6 +176,30 @@ check('an unprobed runtime is assumed to speak the pinned-era CLI', () => {
 check('a mode the builder does not know is never passed', () => {
   const args = argv(fetchArgsFor(['https://a.test/x'], { mode: 'turbo' }, NEW))
   assert.deepEqual(args, ['fetch', 'https://a.test/x', '--json'])
+})
+
+check('media is off unless it is asked for', () => {
+  assert.deepEqual(argv(fetchArgsFor(['https://a.test/x'], {}, NEW)), ['fetch', 'https://a.test/x', '--json'])
+  assert.deepEqual(argv(fetchArgsFor(['https://a.test/x'], { imageText: false, transcript: false }, NEW)), ['fetch', 'https://a.test/x', '--json'])
+})
+
+check('5.7.3 takes --image-text and a bare --transcript', () => {
+  const result = fetchArgsFor(['https://a.test/x'], { imageText: true, transcript: true }, NEW)
+  assert.deepEqual(argv(result), ['fetch', 'https://a.test/x', '--json', '--image-text', '--transcript'])
+  assert.deepEqual(result.notes, [])
+})
+
+check('a transcript language rides on the flag, not beside it', () => {
+  const args = argv(fetchArgsFor(['https://a.test/x'], { transcript: 'es' }, NEW))
+  assert.deepEqual(args, ['fetch', 'https://a.test/x', '--json', '--transcript=es'])
+})
+
+check('a runtime without the media flags gets a note instead of a broken argv', () => {
+  const result = fetchArgsFor(['https://a.test/x'], { imageText: true, transcript: true }, OLD)
+  assert.deepEqual(argv(result), ['fetch', 'https://a.test/x', '--json'])
+  assert.equal(result.notes.length, 2)
+  assert.match(result.notes[0], /--image-text/)
+  assert.match(result.notes[1], /--transcript/)
 })
 
 process.stdout.write('the binary on this machine, if it is here\n')

@@ -12,8 +12,40 @@ whether the other engines were blocked, slow, or just had nothing. That's what t
 | tool | what it does |
 | --- | --- |
 | `donsetch_search` | search the web, code, papers or news without an API key. Returns results with the engines that produced each one. |
-| `donsetch_fetch` | fetch up to 12 URLs as markdown. Options for mode, tier, table of contents, links, and how much text to keep. |
+| `donsetch_fetch` | fetch up to 12 URLs as markdown. Options for mode, tier, table of contents, links, how much text to keep, and the media switches below. |
 | `donsetch_engines` | how each engine has been behaving across the runs recorded so far. |
+
+### Media, when the page is not text
+
+A page is not always prose. A chart, a scanned notice, a screenshot of a dashboard, a video: the
+words that matter are in the picture, or there is no text at all. Four switches on `donsetch_fetch`
+cover that, and all four are off unless you ask:
+
+| switch | what it adds | what it costs |
+| --- | --- | --- |
+| `imageText` | the words inside the page's content images, read with OCR | an extra fetch per image, up to 4 per page |
+| `transcript` | a video page's captions, with timestamps | the caption track, which can be tens of thousands of characters |
+| `shot` | the page captured as a PNG you can open | one browser render per page, so it is the slow one |
+| `videos` | the video URLs the pages link to | nothing extra; it reads the markdown already fetched |
+
+They are off by default because each one changes what a run costs, and a fetch that quietly tripled
+in price would be a bad default. The panel has the same four as switches in the composer, and a
+recorded run can be repeated with them.
+
+The OCR text does not go into the article. It is lifted out of the markdown and kept as its own
+block, because a transcription of a chart's axis labels is evidence about the picture, not a
+paragraph of the page. The model gets it under a `--- image text (url) ---` heading, with the image's
+alt text and address on each line so it knows which picture the words came from; the panel shows it
+collapsed, one entry per image.
+
+Captures are written to `<data dir>/shots/` and served to the panel by name from the host, so the
+panel never needs the absolute path the ledger stores. The ledger keeps the path, the size and the
+pixel dimensions, never the bytes.
+
+Videos are listed, not played. Whether the video tools are installed is a fact the host reports, and
+the note under the list says which of the three cases applies: callable here, installed but hidden
+from this agent, or not installed at all. The model gets the same sentence, so it is never told to
+call a tool that is not there.
 
 ## The panel
 
@@ -197,11 +229,13 @@ be the word for "public".
 ## Tests
 
 ```
+node test/media.mjs        # video URLs, the OCR section, PNG headers
+node test/cli.mjs          # the fetch argv against both help shapes the CLI ships
 node test/contrast.mjs     # the panel's colour pairs, measured against WCAG, not eyeballed
 node test/runtime.mjs      # pinned digests, target lookup, tampered archive rejection
 node test/ledger.mjs       # retention knobs, clamping, contentCap 0
 node test/update.mjs       # release discovery, version parsing, install refusal
-node test/smoke.mjs        # real search and fetch, then the host half on a fake ctx
+node test/smoke.mjs        # real search, fetch and media, then the host half on a fake ctx
 node test/render.mjs       # renders the panel from the live /state bridge
 node test/shot.mjs         # writes docs/preview-*.html for the screenshots above
 ```
@@ -211,6 +245,12 @@ than a rendering one: `test/contrast.mjs` reads the hex fallbacks and chip tints
 `lib/client.js`, composes each over the surface it actually lands on, and fails on anything under
 4.5:1 (3:1 for the focus ring). Editing a colour means editing that test's expectation too, which is
 the point.
+
+`test/media.mjs` is pure: no process, no network. It pins the two bullet shapes the runtime writes
+for OCR (with alt text and without), the video URL canonicalisation, and the PNG header read.
+`test/cli.mjs` pins the argv against both `fetch --help` shapes upstream has shipped, including the
+runtime that has no media flags at all, so a substitution is a test failure rather than a surprise
+in a run note.
 
 `test/update.mjs` runs entirely offline: it stubs `fetch` and a scratch `DONSETCH_STUDIO_HOME`, so it
 proves the three discovery paths, the cache, the refusals and the preference order without touching
